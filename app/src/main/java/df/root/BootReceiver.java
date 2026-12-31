@@ -126,12 +126,12 @@ public class BootReceiver extends BroadcastReceiver implements IReporter {
                 // The download-mode byte is per boot, and the only thing that can write it is the su
                 // this run just put back, so re-arming belongs here and nowhere earlier.
                 if (ok) armD2Vault(deCtx);
-                if (ok && resolved()) {
-                    // Resolved: su confirmed after a rc==0 run, so this attempt stops counting. A
-                    // boot that dies before this point leaves the marker behind on purpose - that
-                    // is the attempt the pause exists for.
+                if (ok) {
+                    // ExploitRunner only returns 0 after the native chain reports ksud start:
+                    // SUCCESS. KernelSU may bind su solely into the caller's mount namespace,
+                    // so requiring this app to see /system/bin/su falsely counts healthy boots.
                     clearAttempts(bootSp);
-                    Log.i(TAG, "boot: attempt resolved - su present, crash counter cleared");
+                    Log.i(TAG, "boot: attempt resolved - exploit completed, crash counter cleared");
                 }
                 if (!ok) {
                     // The interlock disables the receiver anyway; the counter is cleared with it
