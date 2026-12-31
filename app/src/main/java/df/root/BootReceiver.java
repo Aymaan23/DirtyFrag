@@ -95,40 +95,48 @@ public class BootReceiver extends BroadcastReceiver implements IReporter {
         deCtx.getSharedPreferences("dfroot", Context.MODE_PRIVATE)
                 .edit().putBoolean("soft_reboot", autoSoftReboot).apply();
 
+        // Keep the broadcast pending until su verification and the attempt-counter cleanup
+        // finish. Returning without goAsync() lets ActivityManager reap this otherwise empty
+        // process immediately after ExploitRunner.run(), leaving successful boots unresolved.
+        final PendingResult pending = goAsync();
         PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
         PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dfroot:boot");
         wl.acquire();
         new Thread(() -> {
-            boolean ok = false;
             try {
-                int rc = ExploitRunner.run(deCtx, this);
-                Log.i(TAG, "boot: exploit rc=" + rc);
-                ok = rc == 0;
-            } catch (Exception e) {
-                Log.e(TAG, "boot: exploit exception", e);
+                boolean ok = false;
+                try {
+                    int rc = ExploitRunner.run(deCtx, this);
+                    Log.i(TAG, "boot: exploit rc=" + rc);
+                    ok = rc == 0;
+                } catch (Exception e) {
+                    Log.e(TAG, "boot: exploit exception", e);
+                } finally {
+                    wl.release();
+                }
+                // The download-mode byte is per boot, and the only thing that can write it is the su
+                // this run just put back, so re-arming belongs here and nowhere earlier.
+                if (ok) armD2Vault(deCtx);
+                if (ok && resolved()) {
+                    // Resolved: su confirmed after a rc==0 run, so this attempt stops counting. A
+                    // boot that dies before this point leaves the marker behind on purpose - that
+                    // is the attempt the pause exists for.
+                    clearAttempts(bootSp);
+                    Log.i(TAG, "boot: attempt resolved - su present, crash counter cleared");
+                }
+                if (!ok) {
+                    // The interlock disables the receiver anyway; the counter is cleared with it
+                    // so a later re-enable starts from a clean slate instead of inheriting stale
+                    // attempts. A rc==0 run with no su stays counted - that boot is unresolved.
+                    Log.i(TAG, "boot: failed - disabling autorun interlock");
+                    clearAttempts(bootSp);
+                    context.getPackageManager().setComponentEnabledSetting(
+                            new ComponentName(context, BootReceiver.class),
+                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                            PackageManager.DONT_KILL_APP);
+                }
             } finally {
-                wl.release();
-            }
-            // The download-mode byte is per boot, and the only thing that can write it is the su
-            // this run just put back, so re-arming belongs here and nowhere earlier.
-            if (ok) armD2Vault(deCtx);
-            if (ok && resolved()) {
-                // Resolved: su confirmed after a rc==0 run, so this attempt stops counting. A
-                // boot that dies before this point leaves the marker behind on purpose - that
-                // is the attempt the pause exists for.
-                clearAttempts(bootSp);
-                Log.i(TAG, "boot: attempt resolved - su present, crash counter cleared");
-            }
-            if (!ok) {
-                // The interlock disables the receiver anyway; the counter is cleared with it
-                // so a later re-enable starts from a clean slate instead of inheriting stale
-                // attempts. A rc==0 run with no su stays counted - that boot is unresolved.
-                Log.i(TAG, "boot: failed - disabling autorun interlock");
-                clearAttempts(bootSp);
-                context.getPackageManager().setComponentEnabledSetting(
-                        new ComponentName(context, BootReceiver.class),
-                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                        PackageManager.DONT_KILL_APP);
+                pending.finish();
             }
         }, "dfroot-boot").start();
     }
