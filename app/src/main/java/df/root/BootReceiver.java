@@ -104,6 +104,15 @@ public class BootReceiver extends BroadcastReceiver implements IReporter {
         wl.acquire();
         new Thread(() -> {
             try {
+                // BOOT_COMPLETED does not mean Samsung's late services and filesystem users
+                // have settled. Give the one-shot hook the same conditions as a manual run.
+                Log.i(TAG, "boot: waiting 20 seconds for late boot services to settle");
+                try {
+                    Thread.sleep(20000L);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
                 boolean ok = false;
                 try {
                     int rc = ExploitRunner.run(deCtx, this);
