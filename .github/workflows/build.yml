@@ -75,12 +75,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Create local test keystore
+      - name: Restore local test keystore
+        env:
+          DFROOT_TEST_KEYSTORE_BASE64: ${{ secrets.DFROOT_TEST_KEYSTORE_BASE64 }}
         run: |
-          keytool -genkeypair -keystore app/keystore.jks \
-            -storepass dirtyfrag -keypass dirtyfrag -alias dirtyfrag \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=DirtyFrag Autorun Fix"
+          if [ -z "$DFROOT_TEST_KEYSTORE_BASE64" ]; then
+            echo "Set DFROOT_TEST_KEYSTORE_BASE64 to keep APK updates signature-compatible."
+            exit 1
+          fi
+          printf '%s' "$DFROOT_TEST_KEYSTORE_BASE64" | base64 --decode > app/keystore.jks
 
       - name: Download DF LKMs
         uses: actions/download-artifact@v7
