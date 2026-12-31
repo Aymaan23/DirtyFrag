@@ -106,9 +106,11 @@ public class BootReceiver extends BroadcastReceiver implements IReporter {
             try {
                 // BOOT_COMPLETED does not mean Samsung's late services and filesystem users
                 // have settled. Give the one-shot hook the same conditions as a manual run.
-                Log.i(TAG, "boot: waiting 60 seconds for late boot services to settle");
+                // Leave enough of Android's 60-second background broadcast budget for
+                // the exploit and counter cleanup to finish after the settle delay.
+                Log.i(TAG, "boot: waiting 30 seconds for late boot services to settle");
                 try {
-                    Thread.sleep(60000L);
+                    Thread.sleep(30000L);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     return;
